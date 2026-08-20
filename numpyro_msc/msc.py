@@ -20,8 +20,6 @@ def many_short_chains(
         rng_key,
         n_super = 8,
         n_within = 8,
-        n_adapt = 2**10,
-        n_steps = 2**10,
         kernel_class = NUTS,
         kernel_kwargs = None,
         model_args = None,
@@ -41,8 +39,6 @@ def many_short_chains(
     :param rng_key: The PRNG key that the sampler should use for simulation.
     :param n_super: Number of superchains (`K` in [1]).
     :param n_within: Number of chains within each superchain (`M` in [1]).
-    :param n_adapt: Number of adaptation steps.
-    :param n_steps: Number of sampling steps.
     :param kernel_class: A constructor for the MCMC kernel.
     :param kernel_kwargs: Optional `kwargs` for the kernel constructor. For
         example, you can pass the `init_strategy` argument to change the
@@ -72,12 +68,15 @@ def many_short_chains(
     kernel_kwargs = {} if kernel_kwargs is None else kernel_kwargs
     model_args = () if model_args is None else model_args
     model_kwargs = {} if model_kwargs is None else model_kwargs
-    mcmc_kwargs = {} if mcmc_kwargs is None else mcmc_kwargs
     run_kwargs = {} if run_kwargs is None else run_kwargs
+    mcmc_kwargs = (
+        dict(num_warmup=2**10, num_samples=2**10)
+        if mcmc_kwargs is None else mcmc_kwargs
+    )
 
     # maybe update mcmc_kwargs
     if keep_last_step_only:
-        mcmc_kwargs = {'thinning': n_steps, **mcmc_kwargs}
+        mcmc_kwargs.update(thinning = mcmc_kwargs['num_samples'])
 
     # Find initial points for superchains
     init_key, run_key = random.split(rng_key)
@@ -121,8 +120,6 @@ def many_short_chains(
     mcmc = run(
         kernel,
         run_key,
-        n_adapt,
-        n_steps,
         init_params,
         model_args,
         model_kwargs,
@@ -215,8 +212,6 @@ def sample_n_super_init_params(
 def run(
         kernel,
         rng_key,
-        num_warmup,
-        num_samples,
         init_params,
         model_args,
         model_kwargs,
@@ -237,8 +232,6 @@ def run(
     mcmc = MCMC(
         kernel,
         num_chains=n_chains,
-        num_warmup=num_warmup,
-        num_samples=num_samples,
         chain_method="vectorized",
         **mcmc_kwargs
     )
