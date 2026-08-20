@@ -23,11 +23,11 @@ def many_short_chains(
         n_adapt = 2**10,
         n_steps = 2**10,
         kernel_class = NUTS,
-        kernel_params = {'max_tree_depth': 8},
-        model_args = (),
-        model_kwargs = {},
-        mcmc_kwargs = {},
-        run_kwargs = {},
+        kernel_kwargs = None,
+        model_args = None,
+        model_kwargs = None,
+        mcmc_kwargs = None,
+        run_kwargs = None,
         keep_last_step_only = True,
         improve_init_params = False,
         init_params = None
@@ -44,7 +44,9 @@ def many_short_chains(
     :param n_adapt: Number of adaptation steps.
     :param n_steps: Number of sampling steps.
     :param kernel_class: A constructor for the MCMC kernel.
-    :param kernel_params: Optional parameters for the MCMC kernel.
+    :param kernel_kwargs: Optional `kwargs` for the kernel constructor. For
+        example, you can pass the `init_strategy` argument to change the
+        sampling of the super-chain initial points.
     :param model_args: Optional `args` for the model.
     :param model_kwargs: Optional `kwargs` for the model.
     :param mcmc_kwargs: Optional `kwargs` for building the MCMC object.
@@ -52,40 +54,45 @@ def many_short_chains(
     :param keep_last_step_only: If `True`, only the last step of the sampling
         phase.
     :param improve_init_params: If `True`, run an initial optimization phase
-        to improve each of the `n_super` initial points. This argument can also 
+        to improve each of the `n_super` initial points. This argument can also
         be a `dict` with settings passed to :func:`utils.optimize_fun`.
     :param init_params: Optionally, you can directly pass the `n_super` initial
         points. They will not be improved even if `improve_init_params` is set
         to `True`.
     :return: A :class:`numpyro.infer.MCMC` object.
-    
+
     .. rubric:: References
 
-    .. [1] Margossian, C. C., Hoffman, M. D., Sountsov, P., Riou-Durand, L., 
-        Vehtari, A., & Gelman, A. (2024). Nested ̂R: Assessing the convergence 
-        of Markov chain Monte Carlo when running many short chains. *Bayesian 
-        Analysis*, 1(1), 1-28. 
+    .. [1] Margossian, C. C., Hoffman, M. D., Sountsov, P., Riou-Durand, L.,
+        Vehtari, A., & Gelman, A. (2024). Nested ̂R: Assessing the convergence
+        of Markov chain Monte Carlo when running many short chains. *Bayesian
+        Analysis*, 1(1), 1-28.
     """
-    init_key, run_key = random.split(rng_key)
+    # check optional args/kwargs
+    kernel_kwargs = {} if kernel_kwargs is None else kernel_kwargs
+    model_args = () if model_args is None else model_args
+    model_kwargs = {} if model_kwargs is None else model_kwargs
+    mcmc_kwargs = {} if mcmc_kwargs is None else mcmc_kwargs
+    run_kwargs = {} if run_kwargs is None else run_kwargs
 
     # maybe update mcmc_kwargs
     if keep_last_step_only:
         mcmc_kwargs = {'thinning': n_steps, **mcmc_kwargs}
 
     # Find initial points for superchains
+    init_key, run_key = random.split(rng_key)
     if init_params is None:
         init_params = sample_n_super_init_params(
-            kernel_class(model, **kernel_params), 
+            kernel_class(model, **kernel_kwargs),
             n_super,
             init_key,
             model_args,
             model_kwargs,
-            run_kwargs,
             improve_init_params
         )
     else:
         it = (
-            [init_params] if isinstance(init_params, ArrayLike) 
+            [init_params] if isinstance(init_params, ArrayLike)
             else init_params.values()
         )
         assert all(v.shape[0] == n_super for v in it), "You must pass n_super="
@@ -104,7 +111,7 @@ def many_short_chains(
     )
 
     # Build kernel
-    kernel = kernel_class(model, **kernel_params)
+    kernel = kernel_class(model, **kernel_kwargs)
 
     # sample
     # Each chain has its own sets of kernel parameters. It may violate some
@@ -112,16 +119,16 @@ def many_short_chains(
     # the kernels should produce convergent chains. This is discussed in
     # the 2nd paragraph of Section 2 of the paper.
     mcmc = run(
-        kernel, 
+        kernel,
         run_key,
-        n_adapt, 
-        n_steps, 
+        n_adapt,
+        n_steps,
         init_params,
         model_args,
         model_kwargs,
         mcmc_kwargs,
         run_kwargs
-    )  
+    )
 
     return mcmc
 
@@ -160,12 +167,12 @@ def improve_initial_params(
         n_super = any_param_shape[0]
         maybe_vmap_pot_fn = jax.vmap(potential_fn)
         maybe_vmap_opt_fun = jax.vmap(opt_fun)
-    
+
     # print info
     print(f"Improving {n_super} random initial points via optimization")
     print("Starting energies")
     print(maybe_vmap_pot_fn(super_init_params))
-    
+
     # optimize
     opt_super_init_params = maybe_vmap_opt_fun(super_init_params)
 
@@ -175,31 +182,23 @@ def improve_initial_params(
     return opt_super_init_params
 
 def sample_n_super_init_params(
-        kernel, 
+        kernel,
         n_super,
         rng_key,
         model_args,
         model_kwargs,
-        run_kwargs,
         solver_settings,
     ):
     """
     Sample `n_super` initial points, intended to be shared among all `n_within`
-    chains inside a super chain.
+    chains inside a super chain. The points are drawn according to the
+    `init_strategy` property of the `kernel`.
     """
-    rng_key, init_key = random.split(rng_key)
-    init_keys = random.split(init_key, n_super) if n_super > 1 else rng_key # avoid creating a singleton dimension
-    mcmc = MCMC(
-        kernel,
-        num_chains=n_super,
-        num_warmup=0, 
-        num_samples=1, 
-        chain_method="vectorized",
-        progress_bar=False
-    )
-    mcmc.run(init_keys, *model_args, **(run_kwargs | model_kwargs))
-    super_init_params = getattr(mcmc.last_state, kernel.sample_field)
-    
+    # avoid creating a singleton dimension
+    init_keys = random.split(rng_key, n_super) if n_super > 1 else rng_key
+    state = kernel.init(init_keys, 0, None, model_args, model_kwargs)
+    super_init_params = getattr(state, kernel.sample_field)
+
     # improve parameters using L-BFGS optimization
     if solver_settings:
         super_init_params = improve_initial_params(
@@ -214,10 +213,10 @@ def sample_n_super_init_params(
     return super_init_params
 
 def run(
-        kernel, 
+        kernel,
         rng_key,
-        num_warmup, 
-        num_samples, 
+        num_warmup,
+        num_samples,
         init_params,
         model_args,
         model_kwargs,
@@ -236,15 +235,15 @@ def run(
     )
     run_keys = random.split(rng_key, n_chains)
     mcmc = MCMC(
-        kernel, 
+        kernel,
         num_chains=n_chains,
-        num_warmup=num_warmup, 
-        num_samples=num_samples, 
+        num_warmup=num_warmup,
+        num_samples=num_samples,
         chain_method="vectorized",
         **mcmc_kwargs
     )
     mcmc.run(
-        run_keys, 
+        run_keys,
         *model_args,
         **(run_kwargs | model_kwargs)
     )

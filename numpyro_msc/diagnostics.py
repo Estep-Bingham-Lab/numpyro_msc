@@ -11,12 +11,12 @@ from jax import numpy as jnp
 # main function
 def nested_rhats(mcmc=None, n_super=None, msc_samples=None):
     """
-    Compute nested Rhat diagnostics for each dimension of every latent 
+    Compute nested Rhat diagnostics for each dimension of every latent
     variable in the model.
 
     :param mcmc: An instance of :class:`numpyro.infer.MCMC` produced by a call
         to :func:`many_short_chains`.
-    :param n_super: The number of superchains used for running 
+    :param n_super: The number of superchains used for running
         :func:`many_short_chains`.
     :param msc_samples: Alternatively, the user can directly pass a `dict` with
         entries given by arrays of shape `(n_super, n_within, n_steps, ...)`.
@@ -35,10 +35,10 @@ def nested_rhats(mcmc=None, n_super=None, msc_samples=None):
             partial(grouped_samples_to_msc, n_super=n_super),
             mcmc.get_samples(True)
         )
-    
-    # compute nested rhat for each element of the dict, flattening 
+
+    # compute nested rhat for each element of the dict, flattening
     # multidimensional arrays into vectors
-    def tree_map_fn(xs):     
+    def tree_map_fn(xs):
         # dispatch depending on the shape of the underlying latent var
         xs_shape = jnp.shape(xs)
         if len(xs_shape) == 3:
@@ -49,7 +49,7 @@ def nested_rhats(mcmc=None, n_super=None, msc_samples=None):
             flattened_len = math.prod(xs_shape[3:])
             xs = jnp.reshape(xs, shape=(*xs_shape[:3], flattened_len))
         return jax.vmap(nested_rhat_univariate, in_axes=3)(xs)
-    
+
     return jax.tree.map(tree_map_fn, msc_samples)
 
 # univariate base case
@@ -66,10 +66,10 @@ def nested_rhat_univariate(xs):
     n_super, n_within, n_steps = xs_shape
     assert n_super > 0 and n_within > 0 and n_steps > 0
 
-   # hatB, Eq 6
+    # hatB, Eq 6
     var_of_superchain_means = (
         jnp.zeros((), xs.dtype)
-        if n_super == 1 
+        if n_super == 1
         else xs.mean(axis=(-1,-2)).var(ddof=1)
     )
 
@@ -84,7 +84,7 @@ def nested_rhat_univariate(xs):
     # tildeW
     within_superchain_means_of_vars = (
         jnp.zeros_like(var_of_superchain_means)
-        if n_steps == 1 
+        if n_steps == 1
         # for each superchain, compute the average of the intra chain variances
         else jax.vmap(lambda x: x.var(axis=-1, ddof=1).mean())(xs)
     )

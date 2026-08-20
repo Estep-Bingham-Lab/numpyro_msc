@@ -4,7 +4,7 @@ from jax import numpy as jnp
 from jax import random
 
 import numpyro
-from numpyro import distributions as dist 
+from numpyro import distributions as dist
 
 from numpyro_msc import diagnostics, msc
 
@@ -14,16 +14,16 @@ class TestAll(unittest.TestCase):
         key_1, key_2, key_3 = random.split(random.key(1), 3)
         n_super = 32
         n_within = 32
-        
+
         # A banana-shaped target where NUTS works
         def rosenbrock():
             x = numpyro.sample('x', dist.Normal())
             y = numpyro.sample('y', dist.Normal(0.03*(jnp.square(x)-100)))
             return x,y
         mcmc = msc.many_short_chains(
-            rosenbrock, 
-            key_1, 
-            n_super, 
+            rosenbrock,
+            key_1,
+            n_super,
             n_within,
             improve_init_params={'n_iter': 4}
         )
@@ -35,7 +35,7 @@ class TestAll(unittest.TestCase):
         # should pick this up
         def mixture():
             return numpyro.sample(
-                'x', 
+                'x',
                 dist.Mixture(
                     dist.Categorical(jnp.array([0.3,0.7])),
                     dist.Normal(jnp.array([-2.,2.]), jnp.array([0.1,0.1]))
@@ -54,9 +54,9 @@ class TestAll(unittest.TestCase):
         n_super = 1
         n_within = 2
         mcmc = msc.many_short_chains(
-            rosenbrock, 
-            key_3, 
-            n_super, 
+            rosenbrock,
+            key_3,
+            n_super,
             n_within
         )
         self.assertAlmostEqual(
@@ -72,10 +72,10 @@ class TestAll(unittest.TestCase):
         init_key, run_key = random.split(random.key(1),2)
         init_params = random.normal(init_key, (n_super, dim))
         mcmc = msc.many_short_chains(
-            None, 
+            None,
             run_key,
             n_super,
-            kernel_params = {'potential_fn': normal_potential},
+            kernel_kwargs = {'potential_fn': normal_potential},
             init_params=init_params
         )
         samples = mcmc.get_samples()
